@@ -228,7 +228,37 @@ PyInstaller 打包的 EXE 偶尔会被误报，可加入信任列表。程序不
 
 ---
 
-## 七、开发与重新打包
+## 七、界面预览
+
+以下截图均使用演示数据（`scripts/seed_demo.py`）生成，不含任何真实客户信息。
+
+| 仪表盘（浅色） | 仪表盘（深色） |
+|---|---|
+| ![仪表盘浅色](docs/screenshots/01_dashboard_light.png) | ![仪表盘深色](docs/screenshots/02_dashboard_dark.png) |
+
+| 项目管理 | 新建 / 编辑项目 |
+|---|---|
+| ![项目管理](docs/screenshots/03_projects.png) | ![项目对话框](docs/screenshots/04_project_dialog.png) |
+
+| 待办事项 | 奖金测算 |
+|---|---|
+| ![待办事项](docs/screenshots/05_todos.png) | ![奖金测算](docs/screenshots/06_calculator.png) |
+
+| 业绩考核 | 业绩明细 |
+|---|---|
+| ![业绩考核](docs/screenshots/08_performance.png) | ![业绩明细](docs/screenshots/09_performance_detail.png) |
+
+| 甘特图工具 | 导出效果（PNG/PDF） |
+|---|---|
+| ![甘特图](docs/screenshots/12_gantt.png) | ![甘特图导出](docs/screenshots/13_gantt_export.png) |
+
+| 系统设置 | 首次启动向导 |
+|---|---|
+| ![系统设置](docs/screenshots/07_settings.png) | ![首次启动](docs/screenshots/10_first_run.png) |
+
+---
+
+## 八、开发与重新打包
 
 ```bash
 # 环境：Windows + Python 3.11（需含 tkinter）
@@ -290,7 +320,7 @@ python -m PyInstaller --noconfirm --onefile --windowed ^
 
 ---
 
-## 八、版本记录
+## 九、版本记录
 
 **v1.1.8**
 - **新增：甘特图生成工具**（侧边栏「用户管理」下方）
