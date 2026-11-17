@@ -1,7 +1,14 @@
 # 项目管理工作台 v1.1.8
 
+[![Release](https://img.shields.io/github/v/release/309204152/project-workbench?label=release&color=2ea44f)](https://github.com/309204152/project-workbench/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/309204152/project-workbench/total?label=downloads)](https://github.com/309204152/project-workbench/releases)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4)
+![Python](https://img.shields.io/badge/python-3.11-3776AB)
+
 一款面向项目型团队的 Windows 桌面软件，把**工作待办**、**项目台账**、**承担业绩考核**、**项目奖金测算**、**进度计划（甘特图）**和**多人权限**放在一个界面里。
 使用 Python + tkinter 开发，提供**安装包**和**免安装单文件**两种形态，无需安装 Python 环境。
+
+> **[⬇ 下载最新版安装包](https://github.com/309204152/project-workbench/releases/latest)** — 14.7 MB，Windows 10/11 64 位，双击即装
 
 ![仪表盘](docs/screenshots/01_dashboard_light.png)
 
@@ -17,7 +24,7 @@
 
 ### 方式 A：安装包（推荐）
 
-双击 `dist_setup/项目管理工作台_v1.1.8_安装包.exe`（14.7 MB）：
+到 **[Releases](https://github.com/309204152/project-workbench/releases/latest)** 下载 `ProjectWorkbench-v1.1.8-Setup.exe`（14.7 MB），双击安装：
 
 - 安装向导可勾选「创建桌面快捷方式」，并自动创建开始菜单项与卸载入口
 - 默认**按当前用户安装**到 `%LOCALAPPDATA%\Programs\项目管理工作台`，不需要管理员权限、不弹 UAC
@@ -26,9 +33,11 @@
 - **卸载只删程序文件，不会删数据库和账号配置**；卸载完成时会弹窗提醒数据保留位置
 - 升级到新版本直接覆盖安装即可，程序会自动关闭正在运行的旧版本
 
+> ⚠️ 安装包未做数字签名，首次运行 Windows 可能提示「已保护你的电脑」，点「更多信息 → 仍要运行」即可，之后不再提示。
+
 ### 方式 B：免安装单文件
 
-双击 `dist/项目管理工作台.exe`（19 MB，就一个文件，拷到哪都能跑）。
+从源码自行打包（见[第八节](#八开发与重新打包)），产出 `dist/项目管理工作台.exe`（19 MB，就一个文件，拷到哪都能跑）。
 
 - 适合临时用、放 U 盘、或不想在机器上留安装痕迹
 - 每次启动都要先把自身解压到临时目录，首次打开约 **2.4 秒**
