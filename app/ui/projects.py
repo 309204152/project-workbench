@@ -71,8 +71,10 @@ class ProjectDialog(BaseDialog):
         self.assess_target_var = tk.StringVar(
             value=f"{p.get('assess_target'):.2f}"
             if p.get("assess_target") is not None else "")
+        # 新建时默认沿用列表当前筛选的年度，避免「在 2025 年度里新建，却落到 2026 后看不见」
         self.year_var = tk.StringVar(
-            value=str(p.get("assess_year") or DB.current_year()))
+            value=str(p.get("assess_year") or getattr(self.page, "year", None)
+                      or DB.current_year()))
 
         # 业绩归属人下拉选项
         self._user_map: dict[str, int] = {}
@@ -192,6 +194,8 @@ class ProjectDialog(BaseDialog):
         years = {this + 1, this, this - 1, this - 2, this - 3, this - 4}
         if self.project and self.project.get("assess_year"):
             years.add(int(self.project["assess_year"]))
+        if getattr(self.page, "year", None):
+            years.add(int(self.page.year))
         return [str(y) for y in sorted(years, reverse=True)]
 
     def _suggest_values(self, field: str, column: str) -> list[str]:
@@ -392,6 +396,9 @@ class ProjectsPage(BasePage):
         self.sort_key = "created_at"
         self.sort_desc = True
         self._rows: list[dict] = []
+        # 年度筛选：None 表示全部年度；选择结果跨主题重建保留
+        self.year = self.page_state().get("year")
+        self.year_var = tk.StringVar(value=self._year_text())
 
         # ---------- 工具栏 ----------
         bar = tk.Frame(self.content, bg=c["surface"], highlightbackground=c["border"],
@@ -422,6 +429,19 @@ class ProjectsPage(BasePage):
         cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: self.reload())
 
+        tk.Label(inner, text="年度", bg=c["surface"], fg=c["text_muted"],
+                 font=(self.theme.family, 9)).pack(side="left", padx=(14, 6))
+        years = DB.available_years()
+        if self.year and self.year not in years:
+            years = sorted(set(list(years) + [self.year]), reverse=True)
+        self._year_cb = ttk.Combobox(
+            inner, textvariable=self.year_var, state="readonly", width=9,
+            values=[f"{y} 年" for y in years] + ["全部年度"],
+            font=(self.theme.family, 9),
+        )
+        self._year_cb.pack(side="left")
+        self._year_cb.bind("<<ComboboxSelected>>", self._on_year_change)
+
         PillButton(inner, "新建项目", self.new_project, kind="primary",
                    theme=self.theme, icon="+").pack(side="right")
         PillButton(inner, "导出", self.export, kind="ghost", theme=self.theme,
@@ -433,17 +453,24 @@ class ProjectsPage(BasePage):
         self.summary = tk.Frame(self.content, bg=c["bg"])
         self.summary.pack(fill="x", pady=(0, 10))
         self._summary_labels = {}
+        self._summary_caps = {}
         for key, label in [("count", "项目数"), ("amount", "合计金额"),
                            ("achieved", "年度业绩"), ("target", "承担业绩"),
                            ("bonus", "合计奖金"), ("received", "已回款")]:
             box = tk.Frame(self.summary, bg=c["bg"])
             box.pack(side="left", padx=(0, 20))
-            tk.Label(box, text=label, bg=c["bg"], fg=c["text_muted"],
-                     font=(self.theme.family, 8)).pack(side="left")
+            cap = tk.Label(box, text=label, bg=c["bg"], fg=c["text_muted"],
+                           font=(self.theme.family, 8))
+            cap.pack(side="left")
             lbl = tk.Label(box, text="0", bg=c["bg"], fg=c["text"],
                            font=(self.theme.family, 11, "bold"))
             lbl.pack(side="left", padx=(6, 0))
+            self._summary_caps[key] = cap
             self._summary_labels[key] = lbl
+
+        self._scope_lbl = tk.Label(self.summary, text="", bg=c["bg"],
+                                   fg=c["text_muted"], font=(self.theme.family, 8))
+        self._scope_lbl.pack(side="right", pady=(4, 0))
 
         # ---------- 表格 ----------
         table_card = tk.Frame(self.content, bg=c["surface"],
@@ -505,6 +532,15 @@ class ProjectsPage(BasePage):
         self.reload()
 
     # ------------------------------------------------------------ 数据
+    def _year_text(self) -> str:
+        return f"{self.year} 年" if self.year else "全部年度"
+
+    def _on_year_change(self, _event=None) -> None:
+        txt = self.year_var.get()
+        self.year = None if txt.startswith("全部") else int(txt.split()[0])
+        self.page_state()["year"] = self.year
+        self.reload()
+
     def _debounced_reload(self):
         if getattr(self, "_job", None):
             try:
@@ -521,6 +557,7 @@ class ProjectsPage(BasePage):
                 keyword=self.keyword_var.get(),
                 status=self.status_var.get(),
                 sort_key=self.sort_key, desc=self.sort_desc,
+                year=self.year,
             )
         except DatabaseError as exc:
             alert(self, str(exc), "读取失败", self.theme, "error")
@@ -550,17 +587,26 @@ class ProjectsPage(BasePage):
                 (r.get("remark") or "").replace("\n", " ")[:26],
             ))
         if not self._rows:
+            empty = (f"{self.year} 年度没有符合条件的项目，可在上方切换年度"
+                     if self.year else "没有符合条件的项目")
             self.tree.insert("", "end", values=(
-                "—", "没有符合条件的项目", "", "", "", "", "", "", "", "", "", "", ""))
+                "—", empty, "", "", "", "", "", "", "", "", "", "", ""))
 
     def _update_summary(self):
         total_amount = sum(r["amount"] for r in self._rows)
         total_bonus = sum(r["bonus_amount"] for r in self._rows)
         total_received = sum(r["received_amount"] for r in self._rows)
         try:
-            stats = DB.stats(self.app.uid, self.app.is_admin)
+            stats = DB.stats(self.app.uid, self.app.is_admin, year=self.year)
         except DatabaseError:
             stats = {"year": DB.current_year(), "year_target": 0, "year_achieved": 0}
+        # 业绩口径始终是某个具体年度：选了年度按该年度，选「全部年度」时按当前年度
+        yscope = stats.get("year") or dt.date.today().year
+        self._summary_caps["achieved"].configure(text=f"{yscope} 年度业绩")
+        self._summary_caps["target"].configure(text=f"{yscope} 承担业绩")
+        self._scope_lbl.configure(
+            text=(f"列表与合计：{self.year} 年度（按业绩年度归集）"
+                  if self.year else "列表与合计：全部年度"))
         self._summary_labels["count"].configure(text=f"{len(self._rows)}")
         self._summary_labels["amount"].configure(text=f"¥ {money(total_amount)}")
         self._summary_labels["bonus"].configure(text=f"¥ {money(total_bonus)}")
@@ -677,7 +723,8 @@ class ProjectsPage(BasePage):
             parent=self.winfo_toplevel(),
             title="导出项目台账",
             defaultextension=".csv",
-            initialfile=f"项目台账_{dt.date.today():%Y%m%d}.csv",
+            initialfile=f"项目台账_{self._year_text().replace(' ', '')}_"
+                        f"{dt.date.today():%Y%m%d}.csv",
             filetypes=[("Excel CSV 文件", "*.csv"), ("所有文件", "*.*")],
         )
         if not path:
@@ -703,7 +750,7 @@ class ProjectsPage(BasePage):
                         r.get("creator") or "", r.get("created_at") or "",
                     ])
                 w.writerow([])
-                w.writerow(["合计", f"{len(self._rows)} 个项目", "",
+                w.writerow([f"合计（{self._year_text()}）", f"{len(self._rows)} 个项目", "",
                             f"{sum(r['amount'] for r in self._rows):.2f}", "",
                             f"{sum(float(r.get('bonus_base') or 0) for r in self._rows):.2f}",
                             f"{sum(r['bonus_amount'] for r in self._rows):.2f}"])

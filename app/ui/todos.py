@@ -147,6 +147,9 @@ class TodosPage(BasePage):
         self.status_var = tk.StringVar(value="全部")
         self.priority_var = tk.StringVar(value="全部")
         self._rows: list[dict] = []
+        # 年度筛选：None 表示全部年度；按截止日期所在年归集
+        self.year = self.page_state().get("year")
+        self.year_var = tk.StringVar(value=self._year_text())
 
         bar = tk.Frame(self.content, bg=c["surface"], highlightbackground=c["border"],
                        highlightthickness=1)
@@ -174,6 +177,19 @@ class TodosPage(BasePage):
             cb.pack(side="left")
             cb.bind("<<ComboboxSelected>>", lambda ev: self.reload())
 
+        tk.Label(inner, text="年度", bg=c["surface"], fg=c["text_muted"],
+                 font=(self.theme.family, 9)).pack(side="left", padx=(14, 6))
+        years = DB.available_years("todos")
+        if self.year and self.year not in years:
+            years = sorted(set(list(years) + [self.year]), reverse=True)
+        self._year_cb = ttk.Combobox(
+            inner, textvariable=self.year_var, state="readonly", width=9,
+            values=[f"{y} 年" for y in years] + ["全部年度"],
+            font=(self.theme.family, 9),
+        )
+        self._year_cb.pack(side="left")
+        self._year_cb.bind("<<ComboboxSelected>>", self._on_year_change)
+
         PillButton(inner, "新建待办", self.new_todo, kind="primary", theme=self.theme,
                    icon="+").pack(side="right")
         PillButton(inner, "标记完成", self.mark_done, kind="soft", theme=self.theme,
@@ -196,6 +212,10 @@ class TodosPage(BasePage):
                            font=(self.theme.family, 11, "bold"))
             lbl.pack(side="left", padx=(6, 0))
             self._stat_lbls[key] = lbl
+
+        self._scope_lbl = tk.Label(self.summary, text="", bg=c["bg"],
+                                   fg=c["text_muted"], font=(self.theme.family, 8))
+        self._scope_lbl.pack(side="right", pady=(4, 0))
 
         table_card = tk.Frame(self.content, bg=c["surface"],
                               highlightbackground=c["border"], highlightthickness=1)
@@ -236,6 +256,15 @@ class TodosPage(BasePage):
         self.reload()
 
     # ------------------------------------------------------------ 数据
+    def _year_text(self) -> str:
+        return f"{self.year} 年" if self.year else "全部年度"
+
+    def _on_year_change(self, _event=None) -> None:
+        txt = self.year_var.get()
+        self.year = None if txt.startswith("全部") else int(txt.split()[0])
+        self.page_state()["year"] = self.year
+        self.reload()
+
     def _debounced(self):
         if getattr(self, "_job", None):
             try:
@@ -249,7 +278,8 @@ class TodosPage(BasePage):
         self._rows = DB.list_todos(self.app.uid, self.app.is_admin,
                                    keyword=self.keyword_var.get(),
                                    status=self.status_var.get(),
-                                   priority=self.priority_var.get())
+                                   priority=self.priority_var.get(),
+                                   year=self.year)
         self.tree.delete(*self.tree.get_children())
         today = dt.date.today()
         open_cnt = overdue = done = 0
@@ -287,7 +317,12 @@ class TodosPage(BasePage):
                 detail[:30],
             ))
         if not self._rows:
-            self.tree.insert("", "end", values=("", "暂无待办，点击右上角「新建待办」", "", "", "", "", "", ""))
+            empty = (f"{self.year} 年度没有符合条件的待办，可在上方切换年度"
+                     if self.year else "暂无待办，点击右上角「新建待办」")
+            self.tree.insert("", "end", values=("", empty, "", "", "", "", "", ""))
+        self._scope_lbl.configure(
+            text=(f"统计范围：{self.year} 年度（按截止日期归集）"
+                  if self.year else "统计范围：全部年度"))
         self._stat_lbls["open"].configure(text=str(open_cnt))
         self._stat_lbls["overdue"].configure(text=str(overdue))
         self._stat_lbls["done"].configure(text=str(done))

@@ -45,6 +45,14 @@ class BasePage(tk.Frame):
     def build(self):
         pass
 
+    def page_state(self) -> dict:
+        """页面级状态（如筛选年度），切换主题重建页面后仍然保留。"""
+        store = getattr(self.app, "_page_state", None)
+        if store is None:
+            store = {}
+            self.app._page_state = store
+        return store.setdefault(type(self).__name__, {})
+
     def refresh(self):
         """数据变更后刷新页面（默认重建内容）。"""
         for w in self.content.winfo_children():

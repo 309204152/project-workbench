@@ -5,7 +5,7 @@
 ; ---------------------------------------------------------------
 
 #define MyAppName "项目管理工作台"
-#define MyAppVersion "1.1.8"
+#define MyAppVersion "1.1.9"
 ; 发行者名称：打包发布前改成你自己的公司或团队名，会显示在安装包属性与「应用和功能」里
 #define MyAppPublisher "Project Workbench"
 #define MyAppExeName "项目管理工作台.exe"
@@ -25,7 +25,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist_setup
-OutputBaseFilename=项目管理工作台_v{#MyAppVersion}_安装包
+; 产物名用 ASCII：中文名上传到 GitHub Release 会被压成下划线（_v1.1.8_.exe）
+OutputBaseFilename=ProjectWorkbench-v{#MyAppVersion}-Setup
 SetupIconFile=..\assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#MyAppVersion}

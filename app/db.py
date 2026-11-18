@@ -576,10 +576,26 @@ class Database:
         )
         return [dict(r) for r in rows]
 
-    def available_years(self) -> list[int]:
-        rows = self.query("SELECT DISTINCT assess_year AS y FROM projects"
-                          " WHERE assess_year IS NOT NULL ORDER BY y DESC")
-        years = [int(r["y"]) for r in rows if r["y"]]
+    def available_years(self, kind: str = "projects") -> list[int]:
+        """有数据的年度列表。
+
+        projects：按项目业绩年度（assess_year）归集，与奖金计提口径一致。
+        todos：按截止日期所在年度归集；没有截止日期的退回按创建时间所在年度，
+               避免「无截止日期」的待办在任何年度里都查不到。
+        """
+        if kind == "todos":
+            rows = self.query(
+                "SELECT DISTINCT substr(COALESCE(NULLIF(due_date, ''), created_at), 1, 4)"
+                " AS y FROM todos ORDER BY y DESC")
+        else:
+            rows = self.query("SELECT DISTINCT assess_year AS y FROM projects"
+                              " WHERE assess_year IS NOT NULL ORDER BY y DESC")
+        years: list[int] = []
+        for r in rows:
+            try:
+                years.append(int(r["y"]))
+            except (TypeError, ValueError):
+                continue
         this = dt.date.today().year
         for y in (this, this - 1, this + 1):
             if y not in years:
@@ -777,11 +793,17 @@ class Database:
         keyword: str = "",
         status: str = "",
         priority: str = "",
+        year: int | None = None,
     ) -> list[dict[str, Any]]:
         where, params = [], []
         if not is_admin and user_id is not None:
             where.append("t.created_by = ?")
             params.append(user_id)
+        if year:
+            # 年度口径：截止日期所在年；无截止日期时退回创建时间所在年
+            where.append(
+                "substr(COALESCE(NULLIF(t.due_date, ''), t.created_at), 1, 4) = ?")
+            params.append(str(int(year)))
         if status and status != "全部":
             where.append("t.status = ?")
             params.append(status)
