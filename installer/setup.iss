@@ -5,7 +5,7 @@
 ; ---------------------------------------------------------------
 
 #define MyAppName "项目管理工作台"
-#define MyAppVersion "1.1.9"
+#define MyAppVersion "1.1.10"
 ; 发行者名称：打包发布前改成你自己的公司或团队名，会显示在安装包属性与「应用和功能」里
 #define MyAppPublisher "Project Workbench"
 #define MyAppExeName "项目管理工作台.exe"

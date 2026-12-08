@@ -34,7 +34,8 @@ fr.DatabaseSetupDialog.show = lambda self: str(DBF)
 import main as main_mod  # noqa: E402
 import app.ui.gantt as G  # noqa: E402
 from app.db import DB  # noqa: E402
-from app.gantt import TEMPLATES, build_tasks, KIND_GROUP  # noqa: E402
+from app.gantt import TEMPLATES, build_tasks, KIND_GROUP
+import app.gantt as gantt  # noqa: E402
 
 u = ctypes.windll.user32
 RESULTS: dict[str, object] = {}
@@ -125,6 +126,20 @@ def main() -> int:
     RESULTS["画布已绘制"] = len(page.canvas.find_all()) > 30
     RESULTS["表头已绘制"] = len(page.header_canvas.find_all()) > 5
     RESULTS["统计文字"] = page.hint.cget("text")
+
+    # ---- 左表必须同时有「开始 / 结束」两列（v1.1.10 补的）
+    head_texts = [page.header_canvas.itemcget(i, "text")
+                  for i in page.header_canvas.find_all()
+                  if page.header_canvas.type(i) == "text"]
+    RESULTS["表头含开始列"] = "开始" in head_texts
+    RESULTS["表头含结束列"] = "结束" in head_texts
+    body_texts = [page.canvas.itemcget(i, "text")
+                  for i in page.canvas.find_all() if page.canvas.type(i) == "text"]
+    import re as _re
+    date_like = [t for t in body_texts if _re.fullmatch(r"\d{2}-\d{2}", t or "")]
+    RESULTS["左表日期单元格数"] = len(date_like)
+    RESULTS["统计含计划周期"] = "结束" in page.hint.cget("text")
+    RESULTS["左列总宽"] = gantt.LEFT_W
 
     grab(app.root, OUT / "gantt_light.png")
 

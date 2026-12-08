@@ -8,7 +8,7 @@ from pathlib import Path
 
 APP_NAME = "项目管理工作台"
 APP_NAME_EN = "ProjectWorkbench"
-APP_VERSION = "1.1.9"
+APP_VERSION = "1.1.10"
 
 # ---------------------------------------------------------------- 路径解析
 

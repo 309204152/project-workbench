@@ -8,9 +8,11 @@ from tkinter import filedialog, ttk
 
 from ..db import DB
 from ..gantt import (KIND_GROUP, KIND_LABEL, KIND_MILESTONE, KIND_TASK,
-                     LEFT_NAME_W, LEFT_OWNER_W, SCALE_AUTO, SCALE_LABEL, TEMPLATES,
-                     GanttLayout, Task, build_tasks, export_excel, export_image,
-                     export_pdf, template_by_name, template_names)
+                     LEFT_DAYS_X, LEFT_END_X, LEFT_NAME_W, LEFT_OWNER_W,
+                     LEFT_OWNER_X, LEFT_START_X, SCALE_AUTO, SCALE_LABEL,
+                     TEMPLATES, GanttLayout, Task, build_tasks, export_excel,
+                     export_image, export_pdf, fmt_date, template_by_name,
+                     template_names)
 from ..widgets import (BaseDialog, DateField, PillButton, alert, confirm,
                        styled_entry, toast)
 from .base import BasePage
@@ -538,6 +540,13 @@ class GanttPage(BasePage):
         self.hint.configure(text=self._summary_text())
         self.tpl_var.set(self.tpl_name)
 
+    def _plan_span(self) -> tuple[dt.date, dt.date] | None:
+        """计划周期：所有真实任务的最早开始 ~ 最晚结束。"""
+        real = [t for t in self.tasks if not t.is_group]
+        if not real:
+            return None
+        return min(t.start for t in real), max(t.end for t in real)
+
     def _layout(self, width: int) -> GanttLayout:
         return GanttLayout(self.tasks, width, self.view_scale, top=0)
 
@@ -571,10 +580,16 @@ class GanttPage(BasePage):
         mid = 23
         cv.create_text(14, mid, text="任务", anchor="w", fill=p["head_text"],
                        font=self._font(9, True))
-        cv.create_text(LEFT_NAME_W + 10, mid, text="负责人", anchor="w",
+        cv.create_text(LEFT_OWNER_X + 10, mid, text="负责人", anchor="w",
                        fill=p["head_text"], font=self._font(9, True))
-        cv.create_text(LEFT_NAME_W + LEFT_OWNER_W + 8, mid, text="工期", anchor="w",
+        cv.create_text(LEFT_START_X + 6, mid, text="开始", anchor="w",
                        fill=p["head_text"], font=self._font(9, True))
+        cv.create_text(LEFT_END_X + 6, mid, text="结束", anchor="w",
+                       fill=p["head_text"], font=self._font(9, True))
+        cv.create_text(LEFT_DAYS_X + 6, mid, text="工期", anchor="w",
+                       fill=p["head_text"], font=self._font(9, True))
+        for x in (LEFT_OWNER_X, LEFT_START_X, LEFT_END_X, LEFT_DAYS_X):
+            cv.create_line(x, 0, x, hh, fill=p["border"])
         cv.create_line(lay.left_w, 0, lay.left_w, hh, fill=p["border"])
 
         for b in lay.bands():
@@ -658,10 +673,17 @@ class GanttPage(BasePage):
                            font=self._font(9, t.is_group))
             if not t.is_group:
                 owner = self._clip(t.owner, LEFT_OWNER_W - 12, 8)
-                cv.create_text(LEFT_NAME_W + 10, cy, text=owner, anchor="w",
+                cv.create_text(LEFT_OWNER_X + 10, cy, text=owner, anchor="w",
                                fill=p["muted"], font=self._font(8))
-                cv.create_text(LEFT_NAME_W + LEFT_OWNER_W + 8, cy,
-                               text=f"{t.days} 天", anchor="w",
+            # 开始 / 结束：阶段行显示子任务汇总区间
+            cv.create_text(LEFT_START_X + 6, cy, text=fmt_date(t.start, lay.base_year),
+                           anchor="w", fill=p["text"] if not t.is_group else p["muted"],
+                           font=self._font(8))
+            cv.create_text(LEFT_END_X + 6, cy, text=fmt_date(t.end, lay.base_year),
+                           anchor="w", fill=p["text"] if not t.is_group else p["muted"],
+                           font=self._font(8))
+            if not t.is_group:
+                cv.create_text(LEFT_DAYS_X + 6, cy, text=f"{t.days}天", anchor="w",
                                fill=p["muted"], font=self._font(8))
 
         # 条形
@@ -708,10 +730,12 @@ class GanttPage(BasePage):
         real = [t for t in self.tasks if not t.is_group]
         if not real:
             return "暂无任务"
-        span = (max(t.end for t in real) - min(t.start for t in real)).days + 1
+        first, last = min(t.start for t in real), max(t.end for t in real)
+        span = (last - first).days + 1
         total = sum(t.days for t in real) or 1
         overall = int(sum(t.days * t.progress for t in real) / total)
-        return f"共 {len(real)} 项任务 · 跨度 {span} 天 · 整体进度 {overall}%"
+        return (f"共 {len(real)} 项任务 · 计划 {first:%Y-%m-%d} 开始 / "
+                f"{last:%Y-%m-%d} 结束 · 跨度 {span} 天 · 整体进度 {overall}%")
 
     def _subtitle(self) -> str:
         real = [t for t in self.tasks if not t.is_group]

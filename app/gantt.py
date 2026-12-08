@@ -22,11 +22,24 @@ SCALE_MONTH = "month"
 SCALE_LABEL = {SCALE_AUTO: "自动", SCALE_DAY: "按天", SCALE_WEEK: "按周",
                SCALE_MONTH: "按月"}
 
-# 左侧信息列
-LEFT_NAME_W = 208
-LEFT_OWNER_W = 78
-LEFT_DAYS_W = 56
-LEFT_W = LEFT_NAME_W + LEFT_OWNER_W + LEFT_DAYS_W
+# 左侧信息列：任务 | 负责人 | 开始 | 结束 | 工期
+LEFT_NAME_W = 190
+LEFT_OWNER_W = 72
+LEFT_START_W = 68
+LEFT_END_W = 68
+LEFT_DAYS_W = 52
+LEFT_OWNER_X = LEFT_NAME_W
+LEFT_START_X = LEFT_OWNER_X + LEFT_OWNER_W
+LEFT_END_X = LEFT_START_X + LEFT_START_W
+LEFT_DAYS_X = LEFT_END_X + LEFT_END_W
+LEFT_W = LEFT_DAYS_X + LEFT_DAYS_W
+
+
+def fmt_date(day: dt.date, base_year: int | None = None) -> str:
+    """列宽有限：与计划基准同年只显示 MM-DD，跨年用两位年份 27-01-02。"""
+    if base_year and day.year != base_year:
+        return f"{day:%y-%m-%d}"
+    return f"{day:%m-%d}"
 
 HEADER_H = 46          # 两段式表头总高
 ROW_H = 30
@@ -341,6 +354,8 @@ class GanttLayout:
         else:
             first = last = self.today
         self.data_start, self.data_end = first, last
+        # 左侧日期列只在跨年时显示年份，用数据起始年做基准
+        self.base_year = first.year
 
         # 时间范围：两侧留白，并按刻度对齐到整周 / 整月
         pad = 2 if self.scale == SCALE_DAY else 0
@@ -358,7 +373,7 @@ class GanttLayout:
         self.total_days = max(1, (self.range_end - self.range_start).days + 1)
         self.left_w = LEFT_W
         self.chart_x0 = self.left_w
-        self.chart_w = self.width - self.left_w
+        self.chart_w = max(160, self.width - self.left_w)
         self.day_w = self.chart_w / self.total_days
         self.row_h = ROW_H
         self.header_h = HEADER_H
@@ -610,9 +625,13 @@ def render_image(tasks: Sequence[Task], title: str = "", subtitle: str = "",
     # 左侧列表头文字（两行表头垂直居中）
     mid = P(lay.top + 23)
     d.text((P(14), mid), "任务", font=f_head, fill=c["head_text"], anchor="lm")
-    d.text((P(LEFT_NAME_W + 10), mid), "负责人", font=f_head,
+    d.text((P(LEFT_OWNER_X + 10), mid), "负责人", font=f_head,
            fill=c["head_text"], anchor="lm")
-    d.text((P(LEFT_NAME_W + LEFT_OWNER_W + 10), mid), "工期", font=f_head,
+    d.text((P(LEFT_START_X + 6), mid), "开始", font=f_head,
+           fill=c["head_text"], anchor="lm")
+    d.text((P(LEFT_END_X + 6), mid), "结束", font=f_head,
+           fill=c["head_text"], anchor="lm")
+    d.text((P(LEFT_DAYS_X + 6), mid), "工期", font=f_head,
            fill=c["head_text"], anchor="lm")
 
     # ---- 上层月份带
@@ -673,9 +692,16 @@ def render_image(tasks: Sequence[Task], title: str = "", subtitle: str = "",
         name = _fit_text(d, t.name, name_font, P(LEFT_NAME_W - indent - 8))
         d.text((P(indent), cy), name, font=name_font, fill=c["text"], anchor="lm")
         if not t.is_group:
-            d.text((P(LEFT_NAME_W + 10), cy), _fit_text(d, t.owner, f_meta, P(LEFT_OWNER_W - 12)),
+            d.text((P(LEFT_OWNER_X + 10), cy),
+                   _fit_text(d, t.owner, f_meta, P(LEFT_OWNER_W - 12)),
                    font=f_meta, fill=c["muted"], anchor="lm")
-            d.text((P(LEFT_NAME_W + LEFT_OWNER_W + 10), cy), f"{t.days} 天", font=f_meta,
+        # 开始 / 结束日期（阶段行显示子任务汇总区间）
+        d.text((P(LEFT_START_X + 6), cy), fmt_date(t.start, lay.base_year), font=f_meta,
+               fill=c["text"] if not t.is_group else c["muted"], anchor="lm")
+        d.text((P(LEFT_END_X + 6), cy), fmt_date(t.end, lay.base_year), font=f_meta,
+               fill=c["text"] if not t.is_group else c["muted"], anchor="lm")
+        if not t.is_group:
+            d.text((P(LEFT_DAYS_X + 6), cy), f"{t.days}天", font=f_meta,
                    fill=c["muted"], anchor="lm")
 
     # ---- 条形
