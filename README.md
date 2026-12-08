@@ -1,4 +1,4 @@
-# 项目管理工作台 v1.1.9
+# 项目管理工作台 v1.1.10
 
 [![Release](https://img.shields.io/github/v/release/309204152/project-workbench?label=release&color=2ea44f)](https://github.com/309204152/project-workbench/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/309204152/project-workbench/total?label=downloads)](https://github.com/309204152/project-workbench/releases)
