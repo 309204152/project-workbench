@@ -109,6 +109,129 @@ class TestDatabase(unittest.TestCase):
         with self.assertRaises(DatabaseError):
             self.db.create_project("比例越界", 100, 150, self.user_id)
 
+    def test_owner_contact_fields(self):
+        """商务 / 设计负责人及联系方式随创建、读取、更新正确落库。"""
+        pid = self.db.create_project(
+            "负责人字段测试", 100000, 5, self.user_id,
+            business_owner="王敏", business_contact="13800001001",
+            design_owner="李设计", design_contact="lisi@example.com",
+        )
+        p = self.db.get_project(pid)
+        self.assertEqual(p["business_owner"], "王敏")
+        self.assertEqual(p["business_contact"], "13800001001")
+        self.assertEqual(p["design_owner"], "李设计")
+        self.assertEqual(p["design_contact"], "lisi@example.com")
+
+        self.db.update_project(pid, business_contact="13300002222", design_owner="张设计")
+        p = self.db.get_project(pid)
+        self.assertEqual(p["business_contact"], "13300002222")
+        self.assertEqual(p["design_owner"], "张设计")
+        # 其他字段不应被更新语句破坏
+        self.assertEqual(p["business_owner"], "王敏")
+        self.assertEqual(p["design_contact"], "lisi@example.com")
+
+        # 关键字搜索覆盖新字段
+        rows = self.db.list_projects(self.user_id, False, keyword="王敏")
+        self.assertEqual(len(rows), 1)
+        rows = self.db.list_projects(self.user_id, False, keyword="lisi@example.com")
+        self.assertEqual(len(rows), 1)
+
+    def test_owner_contact_fields_default_empty(self):
+        """不填新字段时应为空字符串，不影响奖金与旧调用。"""
+        pid = self.db.create_project("默认字段", 50000, 5, self.user_id)
+        p = self.db.get_project(pid)
+        self.assertEqual(p["business_owner"], "")
+        self.assertEqual(p["business_contact"], "")
+        self.assertEqual(p["design_owner"], "")
+        self.assertEqual(p["design_contact"], "")
+        self.assertAlmostEqual(p["bonus_amount"], 2500.0)
+
+    def test_migration_adds_owner_contact_columns(self):
+        """模拟 v1.1.10 旧库：缺列时升级应补齐且不丢数据。"""
+        import sqlite3
+        old = tempfile.mktemp(suffix=".db")
+        con = sqlite3.connect(old)
+        con.execute(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " username TEXT, display_name TEXT, pwd_hash TEXT, salt TEXT,"
+            " role TEXT, is_active INTEGER, created_at TEXT, last_login TEXT)")
+        con.execute(
+            "CREATE TABLE user_targets (user_id INTEGER, year INTEGER,"
+            " amount REAL, updated_at TEXT, PRIMARY KEY (user_id, year))")
+        con.execute(
+            "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " seq_no TEXT, name TEXT, client TEXT, amount REAL, bonus_rate REAL,"
+            " bonus_base REAL, bonus_amount REAL, status TEXT, owner_name TEXT,"
+            " owner_user_id INTEGER, assess_year INTEGER, assess_target REAL,"
+            " start_date TEXT, due_date TEXT, received_amount REAL, progress INTEGER,"
+            " remark TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT)")
+        con.execute(
+            "INSERT INTO projects (seq_no, name, amount, bonus_rate, status, created_at)"
+            " VALUES ('XM-2025-0001','旧项目',1000,5,'进行中','2025-01-01 00:00:00')")
+        con.commit()
+        con.close()
+
+        db = Database(old)
+        try:
+            db.connect()
+            cols = db._column_names("projects")
+            for name in ("business_owner", "business_contact",
+                         "design_owner", "design_contact"):
+                self.assertIn(name, cols)
+            p = db.get_project(1)
+            self.assertEqual(p["name"], "旧项目")
+            self.assertEqual(p["business_owner"], "")
+        finally:
+            db.close()
+            try:
+                os.unlink(old)
+            except OSError:
+                pass
+
+    def test_project_change_history(self):
+        """金额、项目负责人等改动应逐字段留痕，并记录原因与操作人。"""
+        pid = self.db.create_project(
+            "变更测试", 200000, 5, self.user_id,
+            client="甲客户", owner_name="王经理")
+        created = self.db.project_changes(pid)
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0]["action"], "创建")
+        self.assertEqual(created[0]["new_value"], "变更测试")
+
+        self.db.update_project(
+            pid, amount=280000, owner_name="李经理", bonus_rate=6,
+            change_note="客户追加预算并更换项目经理",
+            changed_by=self.user_id, username="zhang")
+        rows = self.db.project_changes(pid)
+        updates = [r for r in rows if r["action"] == "修改"]
+        self.assertEqual(len(updates), 3)
+        by_field = {r["field"]: r for r in updates}
+        self.assertEqual(by_field["amount"]["old_value"], "¥ 200,000.00")
+        self.assertEqual(by_field["amount"]["new_value"], "¥ 280,000.00")
+        self.assertEqual(by_field["owner_name"]["old_value"], "王经理")
+        self.assertEqual(by_field["owner_name"]["new_value"], "李经理")
+        self.assertEqual(by_field["bonus_rate"]["new_value"], "6%")
+        self.assertTrue(all(r["note"] == "客户追加预算并更换项目经理" for r in updates))
+        self.assertTrue(all(r["username"] == "zhang" for r in updates))
+        self.assertEqual(len({r["batch_id"] for r in updates}), 1)
+
+    def test_unchanged_fields_not_recorded(self):
+        pid = self.db.create_project("无变更测试", 100000, 5, self.user_id)
+        before = len(self.db.project_changes(pid))
+        self.db.update_project(pid, amount=100000, bonus_rate=5)
+        self.assertEqual(len(self.db.project_changes(pid)), before)
+        self.db.update_project(pid, amount=100000.001)
+        self.assertEqual(len(self.db.project_changes(pid)), before)
+
+    def test_delete_project_change_kept(self):
+        pid = self.db.create_project("删除留痕", 100000, 5, self.user_id)
+        self.db.delete_project(pid, username="admin", uid=self.admin_id)
+        rows = self.db.project_changes(pid)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["action"], "删除")
+        self.assertEqual(rows[0]["username"], "admin")
+        self.assertEqual(rows[0]["old_value"], "删除留痕")
+
     def test_permission_isolation(self):
         self.db.create_project("张三的项目", 1000, 5, self.user_id)
         self.db.create_project("管理员的项目", 2000, 5, self.admin_id)
@@ -183,6 +306,134 @@ class TestDatabase(unittest.TestCase):
         trend = self.db.monthly_trend(6, self.user_id, False)
         self.assertEqual(len(trend), 6)
         self.assertAlmostEqual(sum(v for _, v in trend), 50000)
+
+    # -- 项目回款 ---------------------------------------------------
+    def test_payment_lifecycle(self):
+        pid = self.db.create_project("回款测试项目", 500000, 5, self.user_id)
+        p1 = self.db.create_payment(
+            pid, "预付款", 100000, "2026-01-10", "", "已回款", "首付款", self.user_id)
+        self.db.create_payment(
+            pid, "履约保证金", 50000, "", "2026-12-31", "待回款", "待验收", self.user_id)
+        self.assertEqual(self.db.get_project(pid)["received_amount"], 100000)
+        s = self.db.payment_summary()
+        self.assertEqual(s["received"], 100000)
+        self.assertEqual(s["pending"], 50000)
+        self.assertEqual(s["by_type"]["预付款"]["received"], 100000)
+        self.assertEqual(s["by_type"]["履约保证金"]["pending"], 50000)
+        # 组合筛选
+        self.assertEqual(len(self.db.list_payments(payment_type="预付款")), 1)
+        self.assertEqual(len(self.db.list_payments(status="待回款")), 1)
+        self.assertEqual(len(self.db.list_payments(year=2026)), 2)
+        self.assertEqual(len(self.db.list_payments(keyword="首付款")), 1)
+        # 待回款转已回款 → 项目汇总同步
+        self.db.update_payment(p1 + 1, status="已回款", pay_date="2026-02-01")
+        self.assertEqual(self.db.get_project(pid)["received_amount"], 150000)
+        self.assertEqual(len(self.db.upcoming_payments()), 0)
+        # 删除 → 汇总重算
+        self.db.delete_payment(p1)
+        self.assertEqual(self.db.get_project(pid)["received_amount"], 50000)
+
+    def test_payment_sync_with_project_form(self):
+        pid = self.db.create_project("表单联动项目", 300000, 5, self.user_id)
+        self.assertEqual(self.db.get_project(pid)["received_amount"], 0)
+        self.db.update_project(pid, received_amount=80000)
+        rows = self.db.list_payments(project_id=pid)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["amount"], 80000)
+        self.assertEqual(self.db.get_project(pid)["received_amount"], 80000)
+        # 从表单调小金额 → 生成负数调整明细
+        self.db.update_project(pid, received_amount=50000)
+        rows = self.db.list_payments(project_id=pid)
+        self.assertEqual(len(rows), 2)
+        self.assertLess(rows[0]["amount"], 0)
+        self.assertEqual(self.db.get_project(pid)["received_amount"], 50000)
+
+    def test_payment_migration_from_legacy(self):
+        pid = self.db.create_project("老库项目", 200000, 5, self.user_id,
+                                     received_amount=60000)
+        self.assertEqual(len(self.db.list_payments(project_id=pid)), 1)
+        # 模拟老数据库：只有项目表里的金额，没有任何回款明细
+        self.db._execute("DELETE FROM project_payments")
+        self.db.close()
+        self.db.connect()
+        rows = self.db.list_payments(project_id=pid)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["amount"], 60000)
+        self.assertEqual(rows[0]["payment_type"], "其他")
+        self.assertIn("历史数据迁移", rows[0]["remark"])
+        self.assertEqual(self.db.get_project(pid)["received_amount"], 60000)
+
+    def test_payment_permission_isolation(self):
+        pid_a = self.db.create_project("我的项目", 100000, 5, self.user_id)
+        pid_b = self.db.create_project("他人项目", 100000, 5, self.admin_id)
+        self.db.create_payment(pid_a, "验收款", 20000, "2026-03-01", "", "已回款",
+                               created_by=self.user_id)
+        self.db.create_payment(pid_b, "验收款", 30000, "2026-03-01", "", "已回款",
+                               created_by=self.admin_id)
+        mine = self.db.list_payments(self.user_id, is_admin=False)
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0]["project_id"], pid_a)
+        self.assertEqual(len(self.db.list_payments(self.admin_id, is_admin=True)), 2)
+
+    def test_payment_ratio_and_invoice(self):
+        pid = self.db.create_project("比例项目", 400000, 5, self.user_id)
+        p1 = self.db.create_payment(
+            pid, "预付款", 120000, pay_date="2026-01-01", status="已回款",
+            ratio=30, invoice_amount=120000, created_by=self.user_id)
+        p2 = self.db.create_payment(
+            pid, "验收款", 80000, pay_date="2026-02-01", status="已回款",
+            ratio=20, created_by=self.user_id)
+        r1 = next(r for r in self.db.list_payments() if r["id"] == p1)
+        r2 = next(r for r in self.db.list_payments() if r["id"] == p2)
+        self.assertEqual(r1["ratio"], 30)
+        self.assertEqual(r1["invoice_amount"], 120000)
+        # 未显式给开票金额时，按「项目金额 × 比例」兜底
+        self.assertEqual(r2["invoice_amount"], 80000)
+        self.assertEqual(self.db.payment_summary()["invoice"], 200000)
+        prog = self.db.project_payment_progress(pid)
+        self.assertEqual(prog["progress"], 50.0)
+        self.assertEqual(prog["received"], 200000)
+        self.db.update_payment(p1, ratio=25, invoice_amount=100000)
+        r1 = next(r for r in self.db.list_payments() if r["id"] == p1)
+        self.assertEqual(r1["ratio"], 25)
+        self.assertEqual(r1["invoice_amount"], 100000)
+        self.assertEqual(self.db.payment_summary()["invoice"], 180000)
+
+    def test_payment_ratio_bounds(self):
+        pid = self.db.create_project("边界项目", 100000, 5, self.user_id)
+        p = self.db.create_payment(pid, "预付款", 20000, pay_date="2026-01-01",
+                                   status="已回款", ratio=150, invoice_amount=-500,
+                                   created_by=self.user_id)
+        row = next(r for r in self.db.list_payments() if r["id"] == p)
+        self.assertEqual(row["ratio"], 100)
+        # 非法开票金额按 0 处理，再按夹紧后的比例兜底（100000 × 100%）
+        self.assertEqual(row["invoice_amount"], 100000)
+
+    def test_payment_ratio_migration(self):
+        pid = self.db.create_project("迁移项目", 200000, 5, self.user_id)
+        self.db.create_payment(pid, "预付款", 60000, pay_date="2026-01-01",
+                               status="已回款", created_by=self.user_id)
+        # 模拟老库：重建为不含比例/开票列的表
+        self.db._execute("ALTER TABLE project_payments RENAME TO project_payments_old")
+        self.db._execute(
+            "CREATE TABLE project_payments ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,"
+            " payment_type TEXT NOT NULL DEFAULT '预付款', amount REAL NOT NULL DEFAULT 0,"
+            " pay_date TEXT NOT NULL DEFAULT '', expected_date TEXT NOT NULL DEFAULT '',"
+            " status TEXT NOT NULL DEFAULT '已回款', remark TEXT DEFAULT '',"
+            " created_by INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE)")
+        self.db._execute(
+            "INSERT INTO project_payments (id, project_id, payment_type, amount,"
+            " pay_date, expected_date, status, remark, created_by, created_at, updated_at)"
+            " SELECT id, project_id, payment_type, amount, pay_date, expected_date,"
+            " status, remark, created_by, created_at, updated_at FROM project_payments_old")
+        self.db._execute("DROP TABLE project_payments_old")
+        self.db.close()
+        self.db.connect()
+        row = self.db.list_payments(project_id=pid)[0]
+        self.assertEqual(row["invoice_amount"], 60000)
+        self.assertEqual(row["ratio"], 30)
 
     def test_delete_project_keeps_todo(self):
         pid = self.db.create_project("A", 1000, 5, self.user_id)

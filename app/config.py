@@ -8,7 +8,7 @@ from pathlib import Path
 
 APP_NAME = "项目管理工作台"
 APP_NAME_EN = "ProjectWorkbench"
-APP_VERSION = "1.1.10"
+APP_VERSION = "1.1.14"
 
 # ---------------------------------------------------------------- 路径解析
 
@@ -65,6 +65,8 @@ DEFAULT_CONFIG: dict = {
     "saved_password": "",          # DPAPI 密文，仅本机当前用户可解
     "minimize_to_tray": True,      # 关闭窗口时最小化到系统托盘
     "tray_hint_shown": False,      # 是否已提示过「已最小化到托盘」
+    # 仪表盘金额默认打码，避免旁人从屏幕直接看到金额；可在右上角一键切换
+    "dashboard_hide_amounts": True,
     "window_geometry": "1360x860",
     # 常用输入的历史记录，形如 {"client": ["某公司", ...], "owner": ["张三", ...]}
     "input_history": {},
@@ -140,6 +142,11 @@ CONFIG = Config()
 PROJECT_STATUS = ["未开始", "进行中", "已暂停", "已完成", "已取消"]
 TODO_STATUS = ["待办", "进行中", "已完成"]
 PRIORITY = ["高", "中", "低"]
+# 项目回款：类型覆盖常见的合同节点；状态用于区分已到账与待回款计划
+PAYMENT_TYPES = ["预付款", "履约保证金", "质保金", "验收款", "进度款", "尾款", "其他"]
+PAYMENT_STATUS = ["已回款", "待回款"]
+# 登记回款时常用的比例快捷选项（百分比数值）；也可在表单里手动输入任意比例
+PAYMENT_RATIOS = [10, 20, 30, 50, 80, 100]
 ROLES = {"admin": "管理员", "user": "普通用户"}
 
 

@@ -12,6 +12,7 @@ from ..widgets import PillButton, confirm, toast
 NAV_ITEMS = [
     ("dashboard", "仪表盘", "▦", False),
     ("projects", "项目管理", "▤", False),
+    ("payments", "项目回款", "¥", False),
     ("todos", "待办事项", "✓", False),
     ("performance", "业绩考核", "◎", False),
     ("calculator", "奖金测算", "∑", False),
@@ -201,6 +202,9 @@ class MainWindow(tk.Frame):
             if key == "projects":
                 from .projects import ProjectsPage
                 return ProjectsPage
+            if key == "payments":
+                from .payments import PaymentsPage
+                return PaymentsPage
             if key == "todos":
                 from .todos import TodosPage
                 return TodosPage

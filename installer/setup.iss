@@ -5,7 +5,7 @@
 ; ---------------------------------------------------------------
 
 #define MyAppName "项目管理工作台"
-#define MyAppVersion "1.1.10"
+#define MyAppVersion "1.1.14"
 ; 发行者名称：打包发布前改成你自己的公司或团队名，会显示在安装包属性与「应用和功能」里
 #define MyAppPublisher "Project Workbench"
 #define MyAppExeName "项目管理工作台.exe"
@@ -39,11 +39,11 @@ AllowNoIcons=yes
 CloseApplications=yes
 RestartApplications=no
 MinVersion=6.1sp1
-VersionInfoVersion=1.1.8.0
+VersionInfoVersion=1.1.14.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} 安装程序
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=1.1.8.0
+VersionInfoProductVersion=1.1.14.0
 VersionInfoCopyright=Copyright (C) 2026 {#MyAppPublisher}
 
 [Languages]

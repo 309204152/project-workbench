@@ -18,15 +18,22 @@ if not exist "%ISCC%" (
     exit /b 1
 )
 
+REM 使用带 tkinter 的 Python 3.11（默认 python 3.13 无 tkinter，不能用于打包）
+set "PY=%LOCALAPPDATA%\Programs\Python311\python.exe"
+if not exist "%PY%" set "PY=python"
+
 echo [1/3] 检查依赖...
-python -c "import PyInstaller, PIL, openpyxl" >nul 2>nul
+"%PY%" -c "import PyInstaller, PIL, openpyxl" >nul 2>nul
 if errorlevel 1 (
     echo       正在安装 pyinstaller / pillow / openpyxl...
-    python -m pip install pyinstaller pillow openpyxl
+    "%PY%" -m pip install pyinstaller pillow openpyxl
 )
 
+echo       清理旧的构建缓存...
+if exist "%CD%\build_app\work" rmdir /s /q "%CD%\build_app\work"
+
 echo [2/3] 打包目录版程序...
-python -m PyInstaller --noconfirm --onedir --windowed ^
+"%PY%" -m PyInstaller --noconfirm --onedir --windowed ^
     --name "项目管理工作台" ^
     --icon "%CD%\assets\app.ico" ^
     --add-data "%CD%\assets;assets" ^
@@ -40,7 +47,7 @@ if errorlevel 1 goto fail
 
 echo.
 echo ============================================
-echo   完成: dist_setup\项目管理工作台_v1.1.8_安装包.exe
+echo   完成: dist_setup\ProjectWorkbench-v1.1.14-Setup.exe
 echo   目录版（免安装）: dist_app\项目管理工作台\
 echo ============================================
 pause

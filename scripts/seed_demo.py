@@ -78,6 +78,8 @@ def main():
         DB.create_project(
             name=name, amount=amount, bonus_rate=rate, created_by=owner_ids.get(owner, aid),
             client=client, status=status, owner_name=owner,
+            business_owner="王敏", business_contact="13800001001",
+            design_owner="李设计", design_contact="lisi@example.com",
             start_date=start, due_date=due, received_amount=received,
             progress=progress, remark=remark, assess_year=year,
             owner_user_id=owner_ids.get(owner, aid), assess_target=single,

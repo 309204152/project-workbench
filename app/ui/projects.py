@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import os
+import re
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -11,8 +12,9 @@ from ..config import (CONFIG, PROJECT_STATUS, calc_bonus_on_excess, history_list
                       money, remember_inputs)
 from ..db import DB, DatabaseError, today_str, now_str
 from ..theme import status_style
-from ..widgets import (BaseDialog, DateField, PillButton, PlaceholderEntry, SuggestEntry,
-                       alert, confirm, make_status_badge, styled_entry, styled_text, toast)
+from ..widgets import (BaseDialog, DateField, PillButton, PlaceholderEntry, ScrollFrame,
+                       SuggestEntry, alert, confirm, make_status_badge, styled_entry,
+                       styled_text, toast)
 from .base import BasePage
 
 STATUS_COLORS_KEY = "status"
@@ -28,6 +30,27 @@ def valid_date(text: str) -> bool:
         return False
 
 
+# 联系方式允许：手机号 / 座机 / 邮箱 / 微信号等自由文本
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_CONTACT_LEN = 60
+
+
+def valid_contact(text: str) -> bool:
+    """联系方式校验：留空视为未填；邮箱、电话或一般文本均可，限制长度。"""
+    text = (text or "").strip()
+    if not text:
+        return True
+    if len(text) > MAX_CONTACT_LEN:
+        return False
+    if "@" in text:
+        return bool(_EMAIL_RE.fullmatch(text))
+    # 纯数字/+-()空格的串按电话校验，避免只填 1 位数字这类无效输入
+    if re.fullmatch(r"[0-9+\-() ]+", text):
+        digits = re.sub(r"\D", "", text)
+        return 6 <= len(digits) <= 15
+    return True
+
+
 class ProjectDialog(BaseDialog):
     """新增 / 编辑项目。"""
 
@@ -38,7 +61,13 @@ class ProjectDialog(BaseDialog):
         self.project = project
         self.is_edit = project is not None
         title = "编辑项目" if self.is_edit else "新建项目"
-        super().__init__(parent, title, width=700, height=None, theme=self.theme)
+        # 表单字段较多，固定一个不超过屏幕的高度，配合内部滚动容器显示
+        try:
+            screen_h = parent.winfo_toplevel().winfo_screenheight()
+        except Exception:
+            screen_h = 900
+        dlg_h = max(520, min(820, screen_h - 100))
+        super().__init__(parent, title, width=700, height=dlg_h, theme=self.theme)
         self._build()
         self.add_footer_buttons("保存" if not self.is_edit else "保存修改",
                                "取消", on_ok=self._save)
@@ -47,8 +76,11 @@ class ProjectDialog(BaseDialog):
     def _build(self):
         c = self.c
         p = self.project or {}
-        body = tk.Frame(self.body, bg=c["surface"])
-        body.pack(fill="both", expand=True, padx=22, pady=(10, 0))
+        # 字段增多后内容可能高于屏幕，用滚动容器包住表单，避免底部字段被裁掉
+        scroll = ScrollFrame(self.body, self.theme, bg_key="surface")
+        scroll.pack(fill="both", expand=True)
+        body = tk.Frame(scroll.body, bg=c["surface"])
+        body.pack(fill="both", expand=True, padx=22, pady=(10, 12))
         body.grid_columnconfigure(0, weight=1, uniform="f")
         body.grid_columnconfigure(1, weight=1, uniform="f")
 
@@ -57,6 +89,10 @@ class ProjectDialog(BaseDialog):
         self.name_var = tk.StringVar(value=p.get("name") or "")
         self.client_var = tk.StringVar(value=p.get("client") or "")
         self.owner_var = tk.StringVar(value=p.get("owner_name") or "")
+        self.business_owner_var = tk.StringVar(value=p.get("business_owner") or "")
+        self.business_contact_var = tk.StringVar(value=p.get("business_contact") or "")
+        self.design_owner_var = tk.StringVar(value=p.get("design_owner") or "")
+        self.design_contact_var = tk.StringVar(value=p.get("design_contact") or "")
         self.amount_var = tk.StringVar(
             value=f"{p.get('amount'):.2f}" if p.get("amount") is not None else "")
         default_rate = float(CONFIG.get("default_bonus_rate", 0.05) or 0.05) * 100
@@ -68,6 +104,7 @@ class ProjectDialog(BaseDialog):
         self.received_var = tk.StringVar(
             value=f"{p.get('received_amount'):.2f}" if p.get("received_amount") else "")
         self.progress_var = tk.StringVar(value=str(p.get("progress") or 0))
+        self.change_note_var = tk.StringVar(value="")
         self.assess_target_var = tk.StringVar(
             value=f"{p.get('assess_target'):.2f}"
             if p.get("assess_target") is not None else "")
@@ -116,6 +153,38 @@ class ProjectDialog(BaseDialog):
         self.owner_suggest = SuggestEntry(body, self.owner_var, self.theme,
                                           source=lambda: self._owner_hints)
         self.owner_suggest.grid(row=r, column=1, sticky="ew", padx=2)
+        r += 1
+
+        # 商务负责人 + 联系方式（历史联想，输过一次下次可直接选）
+        self._label(body, "商务负责人", r, 0)
+        self._label(body, "商务负责人联系方式", r, 1)
+        r += 1
+        self._business_owner_hints = self._suggest_values("business_owner", "business_owner")
+        self._business_contact_hints = self._suggest_values("business_contact", "business_contact")
+        self.business_owner_suggest = SuggestEntry(
+            body, self.business_owner_var, self.theme,
+            source=lambda: self._business_owner_hints)
+        self.business_owner_suggest.grid(row=r, column=0, sticky="ew", padx=2)
+        self.business_contact_suggest = SuggestEntry(
+            body, self.business_contact_var, self.theme,
+            source=lambda: self._business_contact_hints)
+        self.business_contact_suggest.grid(row=r, column=1, sticky="ew", padx=2)
+        r += 1
+
+        # 设计负责人 + 联系方式
+        self._label(body, "设计负责人", r, 0)
+        self._label(body, "设计负责人联系方式", r, 1)
+        r += 1
+        self._design_owner_hints = self._suggest_values("design_owner", "design_owner")
+        self._design_contact_hints = self._suggest_values("design_contact", "design_contact")
+        self.design_owner_suggest = SuggestEntry(
+            body, self.design_owner_var, self.theme,
+            source=lambda: self._design_owner_hints)
+        self.design_owner_suggest.grid(row=r, column=0, sticky="ew", padx=2)
+        self.design_contact_suggest = SuggestEntry(
+            body, self.design_contact_var, self.theme,
+            source=lambda: self._design_contact_hints)
+        self.design_contact_suggest.grid(row=r, column=1, sticky="ew", padx=2)
         r += 1
 
         # 金额 + 比例
@@ -182,6 +251,12 @@ class ProjectDialog(BaseDialog):
         if p.get("remark"):
             self.remark.insert("1.0", p["remark"])
         body.grid_rowconfigure(r, weight=1)
+        r += 1
+
+        # 变更原因：编辑时填写，随字段级变更记录一起保存
+        self._label(body, "本次变更原因（选填，例如：客户追加预算 / 更换项目经理）", r, 0, span=2)
+        r += 1
+        self.change_note = self._entry(body, self.change_note_var, r, 0, span=2)
 
         for var in (self.amount_var, self.rate_var, self.assess_target_var,
                     self.year_var, self.belong_var):
@@ -342,6 +417,22 @@ class ProjectDialog(BaseDialog):
         remark = self.remark.get("1.0", "end").strip()
         seq = self.seq_var.get().strip() or DB.next_seq_no()
 
+        # 商务 / 设计负责人及联系方式：均为选填，联系方式做基本格式校验
+        business_owner = self.business_owner_var.get().strip()
+        business_contact = self.business_contact_var.get().strip()
+        design_owner = self.design_owner_var.get().strip()
+        design_contact = self.design_contact_var.get().strip()
+        if not valid_contact(business_contact):
+            alert(self, "商务负责人联系方式格式不正确或过长（最多 60 字）。\n"
+                        "可填手机号、座机、邮箱或微信号。",
+                  "校验失败", self.theme, "error")
+            return
+        if not valid_contact(design_contact):
+            alert(self, "设计负责人联系方式格式不正确或过长（最多 60 字）。\n"
+                        "可填手机号、座机、邮箱或微信号。",
+                  "校验失败", self.theme, "error")
+            return
+
         single_text = self.assess_target_var.get().strip()
         assess_target = None
         if single_text:
@@ -367,10 +458,17 @@ class ProjectDialog(BaseDialog):
             received_amount=received, progress=progress, remark=remark,
             owner_user_id=owner_uid, assess_year=assess_year,
             assess_target=assess_target,
+            business_owner=business_owner, business_contact=business_contact,
+            design_owner=design_owner, design_contact=design_contact,
         )
         try:
             if self.is_edit:
-                DB.update_project(self.project["id"], **payload)
+                DB.update_project(
+                    self.project["id"], **payload,
+                    change_note=self.change_note_var.get().strip(),
+                    changed_by=self.page.app.uid,
+                    username=self.page.app.username,
+                )
                 DB.log(self.page.app.username, "修改项目", name)
                 self.result = True
             else:
@@ -380,9 +478,111 @@ class ProjectDialog(BaseDialog):
         except DatabaseError as exc:
             alert(self, str(exc), "保存失败", self.theme, "error")
             return
-        # 客户名称、负责人记进历史，下次新建时可直接下拉选择
-        remember_inputs({"client": payload["client"], "owner": payload["owner_name"]})
+        # 客户名称、负责人及联系方式记进历史，下次新建时可直接下拉选择
+        remember_inputs({
+            "client": payload["client"], "owner": payload["owner_name"],
+            "business_owner": business_owner, "business_contact": business_contact,
+            "design_owner": design_owner, "design_contact": design_contact,
+        })
         self.destroy()
+
+
+class ChangeHistoryDialog(BaseDialog):
+    """查看单个项目的字段级变更历史。"""
+
+    # 快捷筛选：金额/比例/业绩相关、负责人相关
+    _MONEY_FIELDS = {"amount", "bonus_rate", "bonus_base", "bonus_amount",
+                     "received_amount", "assess_target", "assess_year", "owner_user_id"}
+    _OWNER_FIELDS = {"owner_name", "business_owner", "business_contact",
+                     "design_owner", "design_contact"}
+
+    def __init__(self, parent, page: "ProjectsPage", project: dict):
+        self.page = page
+        self.theme = page.theme
+        self.c = self.theme.c
+        self.project = project
+        super().__init__(parent, f"变更记录 · {project.get('seq_no') or ''}",
+                         width=960, height=580, theme=self.theme)
+        self.changes = DB.project_changes(int(project["id"]))
+        self._build()
+        self.add_footer_buttons("关闭", "", on_ok=self.ok)
+
+    def _build(self):
+        c = self.c
+        body = tk.Frame(self.body, bg=c["surface"])
+        body.pack(fill="both", expand=True, padx=18, pady=(14, 4))
+
+        head = tk.Frame(body, bg=c["surface"])
+        head.pack(fill="x", pady=(0, 10))
+        tk.Label(head, text=self.project.get("name") or "（未命名项目）",
+                 bg=c["surface"], fg=c["text"],
+                 font=(self.theme.family, 12, "bold"), anchor="w").pack(side="left")
+        count = len(self.changes)
+        tk.Label(head, text=f"共 {count} 条变更", bg=c["surface"], fg=c["text_muted"],
+                 font=(self.theme.family, 9)).pack(side="right")
+
+        bar = tk.Frame(body, bg=c["surface"])
+        bar.pack(fill="x", pady=(0, 8))
+        tk.Label(bar, text="筛选", bg=c["surface"], fg=c["text_muted"],
+                 font=(self.theme.family, 9)).pack(side="left", padx=(0, 6))
+        self.filter_var = tk.StringVar(value="全部变更")
+        cb = ttk.Combobox(
+            bar, textvariable=self.filter_var, state="readonly", width=18,
+            values=["全部变更", "金额与业绩", "负责人", "状态与备注"],
+            font=(self.theme.family, 9))
+        cb.pack(side="left")
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._fill())
+
+        cols = ("when", "who", "action", "field", "old", "new", "note")
+        self.tree = ttk.Treeview(body, columns=cols, show="headings", height=16)
+        heads = {
+            "when": ("变更时间", 118), "who": ("操作人", 62), "action": ("操作", 46),
+            "field": ("变更项", 86), "old": ("原值", 130), "new": ("新值", 130),
+            "note": ("变更原因", 148),
+        }
+        for key, (text, width) in heads.items():
+            self.tree.heading(key, text=text, anchor="w")
+            self.tree.column(key, width=width, minwidth=50,
+                             anchor="w", stretch=(key == "note"))
+        for tag, color in (("create", c["success"]), ("delete", c["danger"])):
+            self.tree.tag_configure(tag, foreground=color)
+        self.tree.tag_configure("odd", background=c["row_alt"])
+
+        vsb = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
+        hsb = ttk.Scrollbar(body, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        vsb.pack(side="right", fill="y")
+        hsb.pack(side="bottom", fill="x")
+        self._fill()
+
+    def _visible(self) -> list[dict]:
+        f = self.filter_var.get()
+        if f == "金额与业绩":
+            keys = self._MONEY_FIELDS
+        elif f == "负责人":
+            keys = self._OWNER_FIELDS
+        elif f == "状态与备注":
+            keys = {"status", "remark", "start_date", "due_date", "progress", "seq_no", "name"}
+        else:
+            return self.changes
+        return [x for x in self.changes if x.get("field") in keys]
+
+    def _fill(self):
+        self.tree.delete(*self.tree.get_children())
+        for i, r in enumerate(self._visible()):
+            tag = "create" if r["action"] == "创建" else "delete" if r["action"] == "删除" \
+                else "odd" if i % 2 else ""
+            self.tree.insert("", "end", tags=(tag,) if tag else (),
+                             values=(
+                                 (r.get("changed_at") or "")[5:],  # 省去年份，列宽更紧凑
+                                 r.get("username") or "—",
+                                 r.get("action") or "修改",
+                                 r.get("field_label") or r.get("field") or "",
+                                 r.get("old_value") or "",
+                                 r.get("new_value") or "",
+                                 r.get("note") or "",
+                             ))
 
 
 class ProjectsPage(BasePage):
@@ -444,6 +644,8 @@ class ProjectsPage(BasePage):
 
         PillButton(inner, "新建项目", self.new_project, kind="primary",
                    theme=self.theme, icon="+").pack(side="right")
+        PillButton(inner, "变更记录", self.show_changes, kind="ghost", theme=self.theme,
+                   icon="◷", font_size=9, bold=False).pack(side="right", padx=(0, 8))
         PillButton(inner, "导出", self.export, kind="ghost", theme=self.theme,
                    icon="↓", font_size=9, bold=False).pack(side="right", padx=(0, 8))
         PillButton(inner, "删除", self.delete_selected, kind="danger", theme=self.theme,
@@ -478,7 +680,8 @@ class ProjectsPage(BasePage):
         table_card.pack(fill="both", expand=True)
 
         cols = ("seq", "name", "client", "amount", "rate", "base", "bonus", "status",
-                "year", "owner", "due", "progress", "remark")
+                "year", "owner", "business_owner", "business_contact",
+                "design_owner", "design_contact", "due", "progress", "remark")
         holder = tk.Frame(table_card, bg=c["surface"])
         holder.pack(fill="both", expand=True)
         holder.rowconfigure(0, weight=1)
@@ -495,7 +698,11 @@ class ProjectsPage(BasePage):
             ("bonus", "项目奖金(元)", 118, "e", False),
             ("status", "状态", 80, "center", False),
             ("year", "年度", 62, "center", False),
-            ("owner", "负责人", 80, "center", False),
+            ("owner", "项目负责人", 96, "center", False),
+            ("business_owner", "商务负责人", 96, "center", False),
+            ("business_contact", "商务联系方式", 130, "w", False),
+            ("design_owner", "设计负责人", 96, "center", False),
+            ("design_contact", "设计联系方式", 130, "w", False),
             ("due", "截止日期", 102, "center", False),
             ("progress", "进度", 58, "center", False),
             ("remark", "备注", 140, "w", True),
@@ -525,6 +732,7 @@ class ProjectsPage(BasePage):
                              activebackground=c["primary"], activeforeground="#FFFFFF",
                              bd=0, font=(self.theme.family, 9))
         self._menu.add_command(label="编辑项目", command=self.edit_selected)
+        self._menu.add_command(label="变更记录", command=self.show_changes)
         self._menu.add_command(label="标记为已完成", command=lambda: self._set_status("已完成"))
         self._menu.add_separator()
         self._menu.add_command(label="删除项目", command=self.delete_selected)
@@ -582,7 +790,10 @@ class ProjectsPage(BasePage):
                 f"{float(r.get('bonus_base') or 0):,.2f}",
                 f"{r['bonus_amount']:,.2f}", r["status"],
                 str(r.get("assess_year") or "—"),
-                r.get("owner_name") or "—", r.get("due_date") or "—",
+                r.get("owner_name") or "—",
+                r.get("business_owner") or "—", r.get("business_contact") or "—",
+                r.get("design_owner") or "—", r.get("design_contact") or "—",
+                r.get("due_date") or "—",
                 f"{r['progress']}%",
                 (r.get("remark") or "").replace("\n", " ")[:26],
             ))
@@ -590,7 +801,8 @@ class ProjectsPage(BasePage):
             empty = (f"{self.year} 年度没有符合条件的项目，可在上方切换年度"
                      if self.year else "没有符合条件的项目")
             self.tree.insert("", "end", values=(
-                "—", empty, "", "", "", "", "", "", "", "", "", "", ""))
+                "—", empty, "", "", "", "", "", "", "", "", "", "",
+                "", "", "", "", ""))
 
     def _update_summary(self):
         total_amount = sum(r["amount"] for r in self._rows)
@@ -653,6 +865,18 @@ class ProjectsPage(BasePage):
             self.reload()
             self.app.notify_data_changed()
 
+    def show_changes(self):
+        """查看选中项目的字段级变更历史。"""
+        ids = self._selected_ids()
+        if not ids:
+            toast(self.winfo_toplevel(), "请先选择要查看变更记录的项目", "warning",
+                  self.theme)
+            return
+        proj = DB.get_project(ids[0])
+        if not proj:
+            return
+        ChangeHistoryDialog(self.winfo_toplevel(), self, proj).show()
+
     def _can_edit(self, proj: dict) -> bool:
         if self.app.is_admin or proj.get("created_by") == self.app.uid:
             return True
@@ -677,7 +901,7 @@ class ProjectsPage(BasePage):
             return
         try:
             for pid in ids:
-                DB.delete_project(pid)
+                DB.delete_project(pid, username=self.app.username, uid=self.app.uid)
         except DatabaseError as exc:
             alert(self, str(exc), "删除失败", self.theme, "error")
             return
@@ -697,7 +921,10 @@ class ProjectsPage(BasePage):
                 fields = {"status": status}
                 if status == "已完成":
                     fields["progress"] = 100
-                DB.update_project(pid, **fields)
+                DB.update_project(pid, **fields,
+                                  change_note=f"快捷标记为{status}",
+                                  changed_by=self.app.uid,
+                                  username=self.app.username)
                 ok += 1
         toast(self.winfo_toplevel(), f"已将 {ok} 个项目标记为{status}", "success",
               self.theme)
@@ -730,7 +957,8 @@ class ProjectsPage(BasePage):
         if not path:
             return
         headers = ["序号", "项目名称", "客户", "项目金额(元)", "奖金比例(%)",
-                   "计奖基数(元)", "项目奖金(元)", "业绩年度", "状态", "负责人",
+                   "计奖基数(元)", "项目奖金(元)", "业绩年度", "状态", "项目负责人",
+                   "商务负责人", "商务联系方式", "设计负责人", "设计联系方式",
                    "开始日期", "截止日期", "已回款(元)", "进度(%)", "备注",
                    "创建人", "创建时间"]
         try:
@@ -744,8 +972,11 @@ class ProjectsPage(BasePage):
                         f"{float(r.get('bonus_base') or 0):.2f}",
                         f"{r['bonus_amount']:.2f}", r.get("assess_year") or "",
                         r["status"],
-                        r.get("owner_name") or "", r.get("start_date") or "",
-                        r.get("due_date") or "", f"{r['received_amount']:.2f}",
+                        r.get("owner_name") or "",
+                        r.get("business_owner") or "", r.get("business_contact") or "",
+                        r.get("design_owner") or "", r.get("design_contact") or "",
+                        r.get("start_date") or "", r.get("due_date") or "",
+                        f"{r['received_amount']:.2f}",
                         r["progress"], (r.get("remark") or "").replace("\n", " "),
                         r.get("creator") or "", r.get("created_at") or "",
                     ])

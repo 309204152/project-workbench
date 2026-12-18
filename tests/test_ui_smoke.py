@@ -120,8 +120,8 @@ def main():
             app.main = win
             win.pack(fill="both", expand=True)
             pump(root)
-            keys = ["dashboard", "projects", "todos", "performance", "calculator",
-                    "users", "gantt", "settings", "logs"]
+            keys = ["dashboard", "projects", "payments", "todos", "performance",
+                    "calculator", "users", "gantt", "settings", "logs"]
             for key in keys:
                 if key not in win._nav and role != "admin":
                     continue
@@ -158,8 +158,25 @@ def main():
         dlg.rate_var.set("12")
         pump(root, 2)
         bonus_text = dlg.bonus_lbl.cget("text")
+        # 新增字段的控件与预填均可用
+        dlg.business_owner_var.set("王敏")
+        dlg.business_contact_var.set("13800001001")
+        dlg.design_owner_var.set("李设计")
+        dlg.design_contact_var.set("lisi@example.com")
+        pump(root, 2)
         dlg.destroy()
-        print("项目对话框 OK，奖金预览 =", bonus_text)
+        print("项目对话框 OK，奖金预览 =", bonus_text, "（商务/设计负责人字段可用）")
+
+        # 变更记录对话框（含筛选切换）
+        from app.ui.projects import ChangeHistoryDialog
+        hist = ChangeHistoryDialog(root, page, DB.get_project(pid1))
+        pump(root, 2)
+        row_count = len(hist.tree.get_children())
+        hist.filter_var.set("金额与业绩")
+        hist._fill()
+        pump(root, 1)
+        hist.destroy()
+        print("变更记录对话框 OK，记录数 =", row_count)
 
         from app.ui.todos import TodoDialog
         win.navigate("todos")
@@ -168,6 +185,19 @@ def main():
         pump(root, 2)
         tdlg.destroy()
         print("待办对话框 OK")
+
+        from app.ui.payments import PaymentDialog
+        win.navigate("payments")
+        pump(root, 2)
+        pldlg = PaymentDialog(root, win._pages["payments"])
+        pump(root, 2)
+        pldlg.type_var.set("预付款")
+        pldlg.amount_var.set("120000")
+        pldlg.status_var.set("待回款")
+        pldlg.expected_var.set("2026-12-31")
+        pump(root, 2)
+        pldlg.destroy()
+        print("回款对话框 OK（类型 / 金额 / 状态 / 预计日期可用）")
 
         from app.ui.settings import ChangePasswordDialog
         win.navigate("settings")

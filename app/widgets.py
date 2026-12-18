@@ -191,22 +191,27 @@ class MiniProgress(tk.Canvas):
         c = self.theme.c
         super().__init__(master, width=width, height=height, bg=c["surface"],
                          highlightthickness=0, bd=0)
-        self._w, self._h, self._v = width, height, max(0.0, min(100.0, value))
+        # 不要用 _w / _h：tkinter 内部用 self._w 保存控件路径名
+        self._bar_w, self._bar_h = width, height
+        self._v = max(0.0, min(100.0, value))
         self._draw()
 
     def _draw(self):
         c = self.theme.c
         self.delete("all")
-        r = self._h / 2
-        self.create_oval(0, 0, self._h, self._h, fill=c["surface_alt"], outline="")
-        self.create_rectangle(r, 0, self._w - r, self._h, fill=c["surface_alt"], outline="")
-        self.create_oval(self._w - self._h, 0, self._w, self._h, fill=c["surface_alt"], outline="")
-        w = max(self._h, self._w * self._v / 100.0) if self._v > 0 else 0
+        r = self._bar_h / 2
+        self.create_oval(0, 0, self._bar_h, self._bar_h, fill=c["surface_alt"], outline="")
+        self.create_rectangle(r, 0, self._bar_w - r, self._bar_h,
+                              fill=c["surface_alt"], outline="")
+        self.create_oval(self._bar_w - self._bar_h, 0, self._bar_w, self._bar_h,
+                         fill=c["surface_alt"], outline="")
+        w = max(self._bar_h, self._bar_w * self._v / 100.0) if self._v > 0 else 0
         if w > 0:
             color = c["success"] if self._v >= 100 else c["primary"]
-            self.create_oval(0, 0, self._h, self._h, fill=color, outline="")
-            self.create_rectangle(r, 0, w - r if w > r * 2 else w, self._h, fill=color, outline="")
-            self.create_oval(w - self._h, 0, w, self._h, fill=color, outline="")
+            self.create_oval(0, 0, self._bar_h, self._bar_h, fill=color, outline="")
+            self.create_rectangle(r, 0, w - r if w > r * 2 else w, self._bar_h,
+                                  fill=color, outline="")
+            self.create_oval(w - self._bar_h, 0, w, self._bar_h, fill=color, outline="")
 
     def set(self, value: float):
         self._v = max(0.0, min(100.0, value))
@@ -1363,12 +1368,13 @@ class LineChart(tk.Canvas):
     """手绘面积折线图，用于月度金额趋势。"""
 
     def __init__(self, master, data: Sequence[tuple[str, float]], theme: Theme | None = None,
-                 height: int = 190):
+                 height: int = 190, mask_values: bool = False):
         self.theme = theme or THEME
         c = self.theme.c
         super().__init__(master, bg=c["surface"], highlightthickness=0, bd=0,
                          height=height)
         self.data = list(data)
+        self.mask_values = mask_values
         self.bind("<Configure>", lambda e: self.redraw())
 
     def set_data(self, data: Sequence[tuple[str, float]]):
@@ -1415,7 +1421,10 @@ class LineChart(tk.Canvas):
             self.create_oval(x - 3.5, y - 3.5, x + 3.5, y + 3.5, fill=c["surface"],
                              outline=c["primary"], width=2)
             if v > 0:
-                txt = f"{v/10000:.1f}万" if v >= 10000 else f"{v:.0f}"
+                if self.mask_values:
+                    txt = "****"
+                else:
+                    txt = f"{v/10000:.1f}万" if v >= 10000 else f"{v:.0f}"
                 self.create_text(x, y - 14, text=txt, fill=c["text_muted"],
                                  font=(self.theme.family, 8))
             self.create_text(x, h - 12, text=label, fill=c["text_muted"],
